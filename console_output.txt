@@ -1,0 +1,142 @@
+> # Classification and Regression Trees
+> library(readxl)
+> library(rpart)
+> library(rpart.plot)
+> 
+> sink("Classification_Regression_Trees_Output.txt", split = TRUE)
+> 
+> # PART 1: Classification tree (Mortgage) 
+> mortgage <- na.omit(as.data.frame(read_excel("Mortgage-2.xlsx")))
+> mortgage$y <- factor(mortgage$y, levels = c(0, 1))                                                
+> 
+> set.seed(123)
+> idx <- sample(1:nrow(mortgage), floor(0.7 * nrow(mortgage)))
+> m_train <- mortgage[idx, ]
+> m_test  <- mortgage[-idx, ]
+> 
+> class_tree <- rpart(y ~ x1 + x2, data = m_train, method = "class")
+> print(class_tree)
+n= 21 
+
+
+node), split, n, loss, yval, (yprob)
+      * denotes terminal node
+
+
+1) root 21 10 1 (0.47619048 0.52380952)  
+  2) x2< 35.205 10  1 0 (0.90000000 0.10000000) *
+  3) x2>=35.205 11  1 1 (0.09090909 0.90909091) *
+> rpart.plot(class_tree, main = "Classification tree: loan approval")
+> 
+> class_fit <- function(data) {
++   pred <- predict(class_tree, data, type = "class")
++   prob <- predict(class_tree, data, type = "prob")[, "1"]
++   cm <- table(Actual = data$y, Predicted = pred)
++   print(cm)
++   n   <- sum(cm)
++   acc <- sum(diag(cm)) / n
++   pe  <- sum(rowSums(cm) * colSums(cm)) / n^2
++   pos <- prob[data$y == "1"]
++   neg <- prob[data$y == "0"]
++   auc <- mean(outer(pos, neg, ">") + 0.5 * outer(pos, neg, "=="))
++   round(c(Accuracy    = acc,
++           Sensitivity = cm["1", "1"] / sum(cm["1", ]),
++           Specificity = cm["0", "0"] / sum(cm["0", ]),
++           Precision   = cm["1", "1"] / sum(cm[, "1"]),
++           Kappa       = (acc - pe) / (1 - pe),
++           AUC         = auc,
++           NoInfoRate  = max(rowSums(cm)) / n), 3)
++ }
+> cat("\nMortgage - TRAINING\n"); print(class_fit(m_train))
+
+
+Mortgage - TRAINING
+      Predicted
+Actual  0  1
+     0  9  1
+     1  1 10
+   Accuracy Sensitivity Specificity   Precision       Kappa         AUC  NoInfoRate 
+      0.905       0.909       0.900       0.909       0.809       0.905       0.524 
+> cat("\nMortgage - TESTING\n");  print(class_fit(m_test))
+
+
+Mortgage - TESTING
+      Predicted
+Actual 0 1
+     0 3 0
+     1 1 5
+   Accuracy Sensitivity Specificity   Precision       Kappa         AUC  NoInfoRate 
+      0.889       0.833       1.000       1.000       0.769       0.917       0.667 
+> 
+> # ANSWER Part 1:
+> # The tree splits only on x2 (income-to-loan): x2 >= 35.205 predicts approval,
+> # otherwise not approved.
+> # Goodness of fit (train / test): Accuracy 0.905 / 0.889, Sensitivity 0.909 / 0.833,
+> # Specificity 0.900 / 1.000, Kappa 0.809 / 0.769, AUC 0.905 / 0.917.
+> # The model fits well: it classifies 8 of 9 test cases correctly and shows no clear
+> # overfitting, although the test set is very small.
+> 
+> # PART 2: Regression tree (College) 
+> college <- na.omit(as.data.frame(read_excel("College-2.xlsx")))
+>                                                                                                   
+> set.seed(123)
+> idx <- sample(1:nrow(college), floor(0.7 * nrow(college)))
+> c_train <- college[idx, ]
+> c_test  <- college[-idx, ]
+> 
+> reg_tree <- rpart(Earnings ~ Cost + Grad + Debt + City, data = c_train,
++                   method = "anova")
+> print(reg_tree)
+n= 81 
+
+
+node), split, n, deviance, yval
+      * denotes terminal node
+
+
+ 1) root 81 4863721000 46745.68  
+   2) Cost< 26529.5 48 1545650000 43375.00  
+     4) Cost< 19440 10  139516000 38320.00 *
+     5) Cost>=19440 38 1083359000 44705.26  
+      10) Grad< 65.5 22  749227700 43168.18  
+        20) Grad>=55 15  268636000 41560.00 *
+        21) Grad< 55 7  358668600 46614.29 *
+      11) Grad>=65.5 16  210684400 46818.75 *
+   3) Cost>=26529.5 33 1979482000 51648.48  
+     6) Grad< 79 26  980806500 49388.46  
+      12) Cost< 31862.5 18  684711100 48177.78 *
+      13) Cost>=31862.5 8  210348800 52112.50 *
+     7) Grad>=79 7  372617100 60042.86 *
+> rpart.plot(reg_tree, digits = -3, main = "Regression tree: post-college earnings")
+> 
+> reg_fit <- function(data) {
++   pred <- predict(reg_tree, data)
++   e <- data$Earnings - pred
++   round(c(RMSE = sqrt(mean(e^2)),
++           MAE  = mean(abs(e)),
++           ME   = mean(e),
++           MAPE = 100 * mean(abs(e / data$Earnings)),
++           R2   = 1 - sum(e^2) / sum((data$Earnings - mean(data$Earnings))^2),
++           Baseline_RMSE = sqrt(mean((data$Earnings - mean(c_train$Earnings))^2))), 3)
++ }
+> cat("\nCollege - TRAINING\n"); print(reg_fit(c_train))
+
+
+College - TRAINING
+         RMSE           MAE            ME          MAPE            R2 Baseline_RMSE 
+     5264.817      4002.472         0.000         8.579         0.538      7748.931 
+> cat("\nCollege - TESTING\n");  print(reg_fit(c_test))
+
+
+College - TESTING
+         RMSE           MAE            ME          MAPE            R2 Baseline_RMSE 
+     6608.667      4848.621     -1205.701        11.212        -0.162      6195.570 
+> 
+> # ANSWER Part 2:
+> # The tree uses only Cost and Grad (7 terminal nodes); the first split is Cost at 26529.5.
+> # Goodness of fit (train / test): RMSE 5265 / 6609, MAE 4002 / 4849,
+> # MAPE 8.58% / 11.21%, R-squared 0.538 / -0.162.
+> # The model does not generalize: test RMSE is worse than predicting the training
+> # mean (6196), which indicates overfitting.
+> 
+> sink()
